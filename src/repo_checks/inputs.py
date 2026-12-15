@@ -18,6 +18,7 @@ class InputError(Exception):
 MAX_PATHS = 20_000
 MAX_INVENTORY = 4 * 1024 * 1024
 MAX_FILE = 2 * 1024 * 1024
+_ACTION_MAX_FILE = 8 * 1024 * 1024
 MAX_TOTAL = 32 * 1024 * 1024
 
 
@@ -119,8 +120,17 @@ class Inputs:
         self.close()
 
     def read_bytes(self, path: str, cap: int = MAX_FILE) -> bytes:
+        if not 0 < cap <= MAX_FILE:
+            raise InputError('untracked_or_closed')
+        return self._read_bytes(path, cap)
+
+    def read_privacy_action_bytes(self, path: str) -> bytes:
+        """Read with the isolated action's fixed cap, not a caller-supplied limit."""
+        return self._read_bytes(path, _ACTION_MAX_FILE)
+
+    def _read_bytes(self, path: str, cap: int) -> bytes:
         parts = valid_path(path)
-        if self.fd is None or path not in self.paths or not 0 < cap <= MAX_FILE:
+        if self.fd is None or path not in self.paths:
             raise InputError('untracked_or_closed')
         directory = os.dup(self.fd)
         handle = None

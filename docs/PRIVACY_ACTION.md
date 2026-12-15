@@ -9,6 +9,10 @@ The action uses isolated Python and inserts only its own pinned source tree.
 Caller PYTHONPATH, cwd modules, sitecustomize, Git helper config and GIT_* routing
 cannot select code. The engine uses descriptor-relative bounded tracked reads.
 Root aliases, symlink traversal, action/root overlap and workspace escapes fail.
+The pinned launcher selects a fixed 8 MiB per-file limit. The standalone CLI
+and other readers retain 2 MiB. The 32 MiB aggregate input limit and scan
+deadlines remain unchanged. No paths or file types are exempt from these limits;
+opaque files count toward the limits but their contents are not pattern-scanned.
 
 Output is one validated JSON record with fixed category counts and coverage,
 never source values, paths, error strings or fingerprints. Missing/malformed

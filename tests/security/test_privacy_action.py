@@ -59,7 +59,9 @@ class PrivacyActionTests(unittest.TestCase):
         with self.assertRaises(ValueError):a.validate({'schema_version':1,'status':'error','extra':'value'},2)
     def test_invalid_engine_result_not_forwarded(self):
         import repo_checks.privacy as engine
-        def fake(_):print('{"PRIVATE_RESULT":"x"}');return 0
+        def fake(_, *, action_budget):
+            self.assertTrue(action_budget)
+            print('{"PRIVATE_RESULT":"x"}');return 0
         env={'GITHUB_WORKSPACE':self.temp.name,'CHECK_ROOT':str(self.root)}
         out=io.StringIO()
         with patch.dict(os.environ,env),patch.object(engine,'main',side_effect=fake),redirect_stdout(out):self.assertEqual(2,a.main())
