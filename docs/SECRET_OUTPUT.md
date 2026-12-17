@@ -21,8 +21,10 @@ Import from `repo_checks.secret_output`:
   floats, depth over 64, excessive size and key collisions after redaction.
 
 Each text/serialized JSON value is limited to 2 MiB of strict UTF-8. All values
-are validated before a result is returned. Exceptions contain no input. Callers
-must not catch a refusal and fall back to printing or sending the original.
+are validated before a result is returned. A `SecretOutputError` has no
+message or arguments, and the guard does not chain internally caught
+exceptions to it. Callers must not catch a refusal and fall back to printing
+or sending the original.
 
 ```python
 from repo_checks.secret_output import protect_text
@@ -136,7 +138,27 @@ separate inventory of every write path and failure-path tests proving it cannot
 fall back to the unchecked original. Hosted output remains outside this code.
 
 Additional limits: supported PEM headers are only PRIVATE, RSA, EC and OPENSSH.
-ENCRYPTED, DSA, PGP and headerless key bodies are not recognized. Suppressed
-exception chaining does not erase Python's in-memory `__context__`; callers must
-not serialize raw exception objects. Split-across-writes, encoded, unknown and
-binary values remain outside the claim.
+ENCRYPTED, DSA, PGP and headerless key bodies are not recognized.
+Split-across-writes, encoded, unknown and binary values remain outside the claim.
+
+### Guard refusal boundary
+
+[Issue #44](https://github.com/reihlinstinct/repo-checks/issues/44) changes only
+how internal validation exceptions are discarded. When validation catches an
+exception, it finishes the handler before raising a fresh `SecretOutputError`,
+so the original exception and its context are not attached to the refusal.
+Text and JSON validation still fail closed. The CLI still emits only its fixed
+stderr diagnostic and exit code 2 if validation refuses the input.
+
+```mermaid
+flowchart LR
+    A[Validate input] -->|Accepted| B[Return checked result]
+    A -->|Internal exception| C[Exit exception handler without retaining it]
+    C --> D[Raise a fresh refusal]
+    D --> E[CLI: fixed stderr only; exit 2]
+```
+
+This is not memory erasure. A traceback can still reference frames with input
+in their locals, and Python can attach an exception already being handled by the
+caller. Do not serialize raw exception objects or capture their frame locals.
+This guard does not change caller-owned copies or hosted output.
