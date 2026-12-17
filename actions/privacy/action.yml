@@ -1,5 +1,5 @@
 name: Bounded privacy guard
-description: Counts-only offline tracked-text privacy scan from pinned trusted code.
+description: Requires Python 3.11 or newer. Counts-only offline tracked-text privacy scan from pinned trusted code.
 inputs:
   checkout-root:
     description: Absolute caller checkout path within GITHUB_WORKSPACE.
@@ -11,6 +11,11 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Python runtime preflight
+      shell: bash
+      env:
+        TRUSTED_ACTION: ${{ github.action_path }}
+      run: bash "$TRUSTED_ACTION/../../tools/require_python.sh"
     - id: check
       shell: bash
       env:
