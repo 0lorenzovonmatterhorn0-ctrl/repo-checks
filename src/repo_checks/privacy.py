@@ -81,7 +81,7 @@ def text_categories(text: str, path: str = "") -> set[str]:
     return found
 
 
-def scan(root: Path) -> dict:
+def scan(root: Path, *, action_budget: bool = False) -> dict:
     """Read bounded Git-tracked regular UTF8 text, without following symlinks."""
     deadline = time.monotonic() + 15
     counts = {key: 0 for key in CATEGORIES}
@@ -95,10 +95,11 @@ def scan(root: Path) -> dict:
             mode, _, stage = metadata.split()
             if mode not in (b"100644", b"100755") or stage != b"0":
                 raise ScanError()
+        read = inputs.read_privacy_action_bytes if action_budget else inputs.read_bytes
         for name in sorted(inputs.paths):
             if time.monotonic() > deadline:
                 raise ScanError()
-            data = inputs.read_bytes(name)
+            data = read(name)
             found = {"sensitive_filename"} if SENSITIVE.search(name) else set()
             if b"\0" in data:
                 binary_files += 1
@@ -115,7 +116,7 @@ def scan(root: Path) -> dict:
     return {"schema_version": VERSION, "status": "findings" if any(counts.values()) else "pass", "counts": counts, "text_files": text_files, "binary_files_unscanned": binary_files}
 
 
-def main(argv=None) -> int:
+def main(argv=None, *, action_budget: bool = False) -> int:
     """Emit one fixed-schema counts-only result; errors never echo input."""
     class Parser(argparse.ArgumentParser):
         def error(self, message):
@@ -126,7 +127,7 @@ def main(argv=None) -> int:
         args = parser.parse_args(argv)
         signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(ScanError()))
         signal.alarm(30)
-        result = scan(Path(args.root))
+        result = scan(Path(args.root), action_budget=action_budget)
     except (OSError, ValueError, subprocess.SubprocessError, InputError, ScanError):
         print(json.dumps({"schema_version": VERSION, "status": "error"}))
         return 2

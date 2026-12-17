@@ -64,7 +64,7 @@ def main():
         from repo_checks.privacy import main as check
         output = io.StringIO()
         with redirect_stdout(output), redirect_stderr(io.StringIO()):
-            code = check(['--root=' + str(root)])
+            code = check(['--root=' + str(root)], action_budget=True)
         text = output.getvalue()
         if len(text) > 2048:
             raise ValueError()
