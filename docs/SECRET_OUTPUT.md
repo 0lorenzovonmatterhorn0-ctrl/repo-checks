@@ -37,10 +37,8 @@ send_to_destination(checked)
 The module does not intercept logging libraries, email transport or transcript
 storage automatically. A call site is covered only after the producer actually
 calls this boundary and tests prove no bypass. A formatter that logs its original
-exception/message before this API is not protected. No project-controlled output
-call sites outside this shared repository have been migrated in this PR. Hosted
-agent transcripts, platform logs and unrelated mail remain outside this code's
-control. Never claim blanket protection for those surfaces.
+exception/message before this API is not protected. This document makes no
+claim about downstream adoption or hosted output.
 
 ## Bounded stdin CLI
 
@@ -90,8 +88,9 @@ Synthetic tests assemble dummy values, never real credentials. They cover each
 recognized family, Unicode context, multiple matches, whole/unterminated PEM
 redaction, JSON keys/values/collisions/depth/types, no original mutation, bounded
 input, invalid UTF-8, malformed arguments, broken pipes, constant diagnostics,
-CLI block/redact/pass, scanner findings/errors, candidate-import isolation,
-shared-pattern identity and the explicitly limited binary scope.
+CLI block/redact/pass, failure after a partial checked write, scanner
+findings/errors, candidate-import isolation, shared-pattern identity and the
+explicitly limited binary scope.
 
 Run `python3 -m unittest discover -s tests/security -v`. No token is sent to a
 provider to validate a test. Outputs and artifacts must never contain fixture
@@ -140,6 +139,43 @@ fall back to the unchecked original. Hosted output remains outside this code.
 Additional limits: supported PEM headers are only PRIVATE, RSA, EC and OPENSSH.
 ENCRYPTED, DSA, PGP and headerless key bodies are not recognized.
 Split-across-writes, encoded, unknown and binary values remain outside the claim.
+
+## Threat model and unsupported output
+
+[Issue #45](https://github.com/reihlinstinct/repo-checks/issues/45) describes
+this boundary, not a new detector. The caller controls a producer and its sink
+and can withhold a complete, bounded message before anything sends, saves or
+prints it. Some inputs may accidentally contain a recognized credential. The
+trust assumption is that the producer uses the checked result on every path,
+including retries and error handling, and that no earlier sink saw the original.
+The guard cannot enforce those assumptions for a caller.
+
+- **One message, one decision.** The text CLI can accept clean input, block a
+  recognized match, or return checked replacements when redaction was selected.
+  Rejected input causes no stdout write. If the sink fails after a successful
+  partial write, a prefix of the already checked result can have reached it; the
+  CLI does not replay the original or make delivery atomic.
+- **Representation limits.** Do not rely on this guard to inspect arbitrary
+  binary data, encoded representations, unknown credential formats, or an entire
+  message when only separate writes were checked. The tracked-file text scan has
+  its own input rules and fixed statuses; a pass is not a finding-free assertion
+  about skipped formats. Neither lane replaces the separate name or binary
+  privacy checks.
+- **Sink limits.** Earlier logs, independent stderr, exception capture, hosted
+  transcripts, platform logs, mail and other sinks not wired through an audited
+  call site are outside evidence for this guard. An in-process API and the pinned
+  synthetic composite smoke are not proof about those sinks.
+
+For a future controlled producer, first avoid collecting or emitting sensitive
+values at all. If the producer must emit free text, inventory each sink and its
+error/retry paths; buffer one complete bounded message privately, validate it,
+then emit only the checked result. Prefer an allowlisted structured projection
+for a producer with a known schema. Support for another format would need its
+own bounded format-specific parser, explicit handling of parse failures, and a
+separate threat model and review. Do not guess formats or enable broad automatic
+decoding. Before claiming wider coverage, prove the new path with inert fixtures
+and tests for acceptance, refusal, side effects and no fallback. No format,
+detector, caller, pin or privacy policy changes are included here.
 
 ### Guard refusal boundary
 
