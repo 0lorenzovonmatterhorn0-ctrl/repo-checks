@@ -17,12 +17,16 @@ class SecretOutputError(Exception):
 
 
 def _text(value):
+    if type(value) is not str:
+        raise SecretOutputError()
     try:
-        if type(value) is not str or len(value.encode('utf-8', errors='strict')) > MAX_BYTES:
-            raise SecretOutputError()
-        return value
+        if len(value.encode('utf-8', errors='strict')) <= MAX_BYTES:
+            return value
     except Exception:
-        raise SecretOutputError() from None
+        # Encoding errors can retain their original input. Leave the handler
+        # before raising a refusal so Python does not chain the original error.
+        pass
+    raise SecretOutputError()
 
 
 def contains_secret(text):
@@ -83,7 +87,9 @@ def protect_json(value, *, redact=False):
             raise SecretOutputError()
         return visit(value)
     except Exception:
-        raise SecretOutputError() from None
+        # Discard errors raised by serialization and copying before refusing.
+        pass
+    raise SecretOutputError()
 
 
 def main(argv=None):

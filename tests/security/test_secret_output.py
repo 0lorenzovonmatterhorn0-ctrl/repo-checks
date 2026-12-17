@@ -109,6 +109,45 @@ class OutputTests(unittest.TestCase):
         with self.assertRaises(guard.SecretOutputError):
             guard.protect_text('safe', redact=1)
 
+    def test_guard_refusals_have_no_internal_chain_or_value(self):
+        malformed = 'synthetic value ' + chr(0xD800)
+        cycle = []
+        cycle.append(cycle)
+        cases = (
+            ('text UTF-8', guard.protect_text, malformed, {}),
+            ('text validation', guard.protect_text, None, {}),
+            ('contains UTF-8', guard.contains_secret, malformed, {}),
+            ('JSON UTF-8', guard.protect_json, {'field': malformed}, {}),
+            ('JSON serialization', guard.protect_json, cycle, {}),
+            ('JSON nested refusal', guard.protect_json, [tokens()[0]], {}),
+            ('JSON redaction collision', guard.protect_json,
+             {tokens()[0]: 1, tokens()[1]: 2}, {'redact': True}),
+        )
+        for name, protect, value, options in cases:
+            with self.subTest(case=name):
+                with self.assertRaises(guard.SecretOutputError) as caught:
+                    protect(value, **options)
+                error = caught.exception
+                self.assertIs(type(error), guard.SecretOutputError)
+                self.assertEqual((), error.args)
+                self.assertEqual('', str(error))
+                # Use an identity check to avoid printing a leaked context in a
+                # regression failure, even if the test only uses synthetic data.
+                self.assertTrue(error.__context__ is None, 'unexpected exception context')
+                self.assertTrue(error.__cause__ is None, 'unexpected exception cause')
+
+    def test_cli_validation_failure_never_attempts_fallback_write(self):
+        for args in ([], ['--redact']):
+            with self.subTest(args=args):
+                with patch('sys.stdin') as stdin, patch('sys.stdout', new_callable=io.StringIO) as out, patch('sys.stderr', new_callable=io.StringIO) as err, patch('os.write') as write:
+                    stdin.buffer = io.BytesIO(('synthetic prefix ' + tokens()[0]).encode())
+                    with patch.object(guard, 'protect_text', side_effect=guard.SecretOutputError()) as protect:
+                        self.assertEqual(2, guard.main(args))
+                    protect.assert_called_once()
+                    write.assert_not_called()
+                    self.assertEqual('', out.getvalue())
+                    self.assertEqual('Secret output refused or unavailable\n', err.getvalue())
+
     def cli(self, data, args=()):
         return subprocess.run([sys.executable, '-I', str(ROOT / 'tools/secret_output.py'), *args], input=data, capture_output=True)
 
