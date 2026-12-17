@@ -135,6 +135,49 @@ test('browser matrix: clean fixture passes, missing names/alt/lang fails, 404/ex
 });
 
 
+test('multi-page scan isolates each page in all browser and viewport reports', async () => {
+  const firstPath = '/zz-first-fixture-path';
+  const secondPath = '/zz-second-fixture-path';
+  const first = good.replace('ZZ fixture', 'ZZ first page content');
+  const second = good.replace('ZZ fixture', 'ZZ second page content')
+    .replace('</main>', '<button id="zz-matrix-unnamed"></button></main>');
+  const pages = new Map([[firstPath, first], [secondPath, second]]);
+  const server = http.createServer((req, res) => {
+    const fixture = pages.get(req.url);
+    if (fixture === undefined) { res.writeHead(404); res.end(); return; }
+    res.setHeader('Content-Type', 'text/html');
+    res.end(fixture);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    const result = await scan(base, { version: 1, paths: [firstPath, secondPath] });
+    assert.equal(result.status, 'violations');
+    assert.equal(result.scope, 'automated-only');
+    assert.equal(result.reports.length, 8);
+    const expectedMatrix = ['chromium', 'webkit'].flatMap(engine =>
+      [390, 1280].flatMap(width => [1, 2].map(ordinal => `${engine}/${width}/${ordinal}`)));
+    assert.deepEqual(result.reports.map(r => `${r.engine}/${r.width}/${r.page}`).sort(),
+      expectedMatrix.sort());
+    for (const report of result.reports) {
+      assert.deepEqual(Object.keys(report).sort(),
+        ['engine', 'incomplete', 'nodes', 'page', 'rules', 'violations', 'width']);
+      if (report.page === 1) {
+        assert.equal(report.violations, 0);
+        assert.equal(report.nodes, 0);
+        assert.deepEqual(report.rules, []);
+      } else {
+        assert.equal(report.page, 2);
+        assert.ok(report.violations > 0);
+        assert.ok(report.nodes > 0);
+        assert.ok(report.rules.includes('button-name'));
+      }
+    }
+    assert.doesNotMatch(JSON.stringify(result),
+      /zz-first-fixture-path|zz-second-fixture-path|zz-matrix-unnamed|ZZ (first page content|second page content|form)|<html|https?:/i);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
 test('CLI actual browser exits 0/1 and reports are content-free', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'zz-a11y-'));
   const server = http.createServer((req, res) => {
