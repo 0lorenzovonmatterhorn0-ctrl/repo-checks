@@ -237,4 +237,7 @@ def main(argv=None):
     print(f'Scorecard guard: {len(findings)} findings, {len(new)} new, {len(stale)} stale baseline entries')
     return bool(new or stale)
 
-if __name__=='__main__':sys.exit(main())
+if __name__=='__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import repo_checks
+    sys.exit(main())

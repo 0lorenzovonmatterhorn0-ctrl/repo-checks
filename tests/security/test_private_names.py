@@ -228,7 +228,10 @@ class PrivateNameTests(unittest.TestCase):
 
     def test_action_contract_requires_isolated_python(self):
         lines = [line.strip() for line in (ROOT / 'actions/private-names/action.yml').read_text().splitlines() if line.strip().startswith('run:')]
-        self.assertEqual(['run: python3 -I "$TRUSTED_ACTION/bootstrap.py"'], lines)
+        self.assertEqual([
+            'run: bash "$TRUSTED_ACTION/../../tools/require_python.sh"',
+            'run: python3 -I "$TRUSTED_ACTION/bootstrap.py"',
+        ], lines)
 
     def test_invalid_utf8_even_without_nul_errors(self):
         self.track('latin', b'caf\xe9')

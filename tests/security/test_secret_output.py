@@ -246,7 +246,11 @@ class ScanTests(unittest.TestCase):
     def test_blocking_ci_entrypoint_cannot_be_advisory(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
         section = workflow.split('      - name: Blocking secret-only text check\n', 1)[1].split('      - name:', 1)[0]
-        self.assertEqual('        if: always()\n        run: python3 -I tools/secret_scan.py --root .\n', section)
+        self.assertEqual(
+            "        if: always() && steps.python_runtime_preflight.outcome == 'success'\n"
+            "        run: python3 -I tools/secret_scan.py --root .\n",
+            section,
+        )
         for entrypoint, module in [('tools/secret_output.py', 'secret_output'), ('tools/secret_scan.py', 'secret_scan')]:
             text = (ROOT / entrypoint).read_text()
             self.assertIn('from repo_checks.' + module + ' import main', text)

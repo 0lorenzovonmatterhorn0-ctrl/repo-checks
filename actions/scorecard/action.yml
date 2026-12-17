@@ -1,5 +1,5 @@
 name: Bounded Scorecard guard
-description: Run a pinned counts-only offline guard against a caller checkout.
+description: Requires Python 3.11 or newer. Run a pinned counts-only offline guard against a caller checkout.
 inputs:
   checkout-root:
     description: Absolute caller checkout path within GITHUB_WORKSPACE.
@@ -14,6 +14,11 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Python runtime preflight
+      shell: bash
+      env:
+        TRUSTED_ACTION: ${{ github.action_path }}
+      run: bash "$TRUSTED_ACTION/../../tools/require_python.sh"
     - id: check
       shell: bash
       env:

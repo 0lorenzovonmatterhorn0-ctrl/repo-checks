@@ -1,5 +1,5 @@
 name: Private name guard
-description: Secret-sourced forbidden-name scan from trusted pinned code.
+description: Requires Python 3.11 or newer. Secret-sourced forbidden-name scan from trusted pinned code.
 inputs:
   checkout-root:
     description: Absolute candidate checkout path within GITHUB_WORKSPACE.
@@ -7,6 +7,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Python runtime preflight
+      shell: bash
+      env:
+        TRUSTED_ACTION: ${{ github.action_path }}
+      run: bash "$TRUSTED_ACTION/../../tools/require_python.sh"
     - shell: bash
       env:
         CHECK_ROOT: ${{ inputs.checkout-root }}

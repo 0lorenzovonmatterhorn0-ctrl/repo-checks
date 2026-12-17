@@ -10,21 +10,33 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  engine:
+  engine_matrix:
+    name: Checks (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "runner"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Set up Python 3.11
+        if: matrix.python == '3.11'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Python runtime preflight
+        id: python_runtime_preflight
+        run: bash tools/require_python.sh
       - name: Structure manifest enforcement
         run: python3 -I tools/check_structure.py
       - name: Synthetic regression suite
-        if: always()
         run: python3 -m unittest discover -s tests/security -v
       - name: Privacy scan (tracked text, counts only)
+        if: always() && steps.python_runtime_preflight.outcome == 'success'
         id: privacy
-        if: always()
         run: |
           set +e
           python3 -I tools/privacy_scan.py
@@ -37,7 +49,18 @@ jobs:
         run: |
           printf "%s\n" "## Privacy scan" "- Privacy state: ${{ steps.privacy.outputs.state }}; step outcome: ${{ steps.privacy.outcome }}." "- Counts only, no finding values or paths in public logs." "- Binary files require separate review; this is not privacy certification." >> "$GITHUB_STEP_SUMMARY"
       - name: Blocking secret-only text check
-        if: always()
+        if: always() && steps.python_runtime_preflight.outcome == 'success'
         run: python3 -I tools/secret_scan.py --root .
       - name: Check own workflow
         run: python3 src/repo_checks/scorecard.py --baseline docs/scorecard-baseline.json
+
+  engine:
+    name: engine
+    if: always()
+    needs: engine_matrix
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require both Python matrix legs to pass
+        env:
+          MATRIX_RESULT: ${{ needs.engine_matrix.result }}
+        run: test "$MATRIX_RESULT" = success
