@@ -122,5 +122,68 @@ class PythonRuntimeTests(unittest.TestCase):
         self.assertIn("needs.engine_matrix.result", workflow)
 
 
+class OwnWorkflowOrchestrationTests(unittest.TestCase):
+    def test_scorecard_runs_after_prior_failures_only_with_successful_preflight(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        matrix, _, aggregate = workflow.partition("\n  engine:\n")
+        self.assertEqual(1, workflow.count("      - name: Check own workflow\n"))
+        target = matrix.split("      - name: Check own workflow\n", 1)
+        self.assertEqual(2, len(target), "Scorecard must be in the engine matrix")
+        prior, scorecard = target
+        for gate in ("id: python_runtime_preflight", "Structure manifest enforcement",
+                     "Privacy scan (tracked text, counts only)", "Blocking secret-only text check"):
+            self.assertIn(gate, prior)
+        # In Actions an omitted status function implies success(). The explicit
+        # always() preserves reporting after a gate fails; preflight still gates Python.
+        self.assertEqual(
+            "        if: always() && steps.python_runtime_preflight.outcome == 'success'\n"
+            "        run: python3 src/repo_checks/scorecard.py --baseline docs/scorecard-baseline.json\n",
+            scorecard,
+        )
+        self.assertTrue(aggregate.startswith(
+            "    name: engine\n    if: always()\n    needs: engine_matrix\n"
+        ))
+        self.assertIn("MATRIX_RESULT: ${{ needs.engine_matrix.result }}", aggregate)
+        self.assertIn('run: test "$MATRIX_RESULT" = success\n', aggregate)
+        self.assertNotIn("continue-on-error:", workflow)
+        self.assertIn("\npermissions:\n  contents: read\n", workflow)
+
+    def test_scorecard_reporting_does_not_mask_a_failed_matrix_result(self):
+        # Exercise the real commands using synthetic workflow content and needs
+        # results. The wiring test above pins the matching GitHub expressions.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            candidate = root / ".github" / "workflows" / "fixture.yml"
+            candidate.parent.mkdir(parents=True)
+            baseline = root / "docs" / "scorecard-baseline.json"
+            baseline.parent.mkdir()
+            baseline.write_text('{"version": 1, "findings": []}\n', encoding="utf-8")
+            harmless = "name: Fixture\npermissions:\n  contents: read\n"
+            cases = (
+                ("earlier failure, no Scorecard findings", harmless, 0, 1, 1),
+                ("earlier failure and a Scorecard finding", "name: Fixture\n", 1, 1, 1),
+                ("Scorecard failure alone", "name: Fixture\n", 1, 0, 1),
+                ("all checks pass", harmless, 0, 0, 0),
+            )
+            for case, content, scorecard_code, earlier_gate_code, engine_code in cases:
+                with self.subTest(case=case):
+                    candidate.write_text(content, encoding="utf-8")
+                    scorecard = subprocess.run(
+                        [sys.executable, str(SRC / "repo_checks" / "scorecard.py"),
+                         "--baseline", "docs/scorecard-baseline.json"],
+                        cwd=root, capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(scorecard_code, scorecard.returncode)
+                    self.assertIn(f"Scorecard guard: {scorecard_code} findings, "
+                                  f"{scorecard_code} new, 0 stale baseline entries", scorecard.stdout)
+                    matrix_result = "failure" if earlier_gate_code or scorecard.returncode else "success"
+                    engine = subprocess.run(
+                        ["/bin/bash", "-c", 'test "$MATRIX_RESULT" = success'],
+                        env={"MATRIX_RESULT": matrix_result}, capture_output=True,
+                        text=True, check=False,
+                    )
+                    self.assertEqual(engine_code, engine.returncode)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -52,6 +52,7 @@ jobs:
         if: always() && steps.python_runtime_preflight.outcome == 'success'
         run: python3 -I tools/secret_scan.py --root .
       - name: Check own workflow
+        if: always() && steps.python_runtime_preflight.outcome == 'success'
         run: python3 src/repo_checks/scorecard.py --baseline docs/scorecard-baseline.json
 
   engine:
