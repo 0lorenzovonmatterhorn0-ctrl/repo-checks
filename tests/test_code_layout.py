@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'src'))
 from repo_checks import code_layout  # noqa: E402
@@ -98,6 +99,68 @@ class SchemaTests(unittest.TestCase):
                                        'counts', 'findings'})
         self.assertEqual(result['schema_version'], 1)
         json.dumps(result)
+
+
+class BoundaryTests(unittest.TestCase):
+    def test_default_source_and_test_caps_pass_at_limit_and_report_one_over(self):
+        # Pin documented defaults independently of production constants.
+        cases = (('src/example.py', 400), ('tests/test_example.py', 600))
+        for name, limit in cases:
+            for extra in (0, 1):
+                with self.subTest(path=name, extra=extra):
+                    lines = limit + extra
+                    text = '# Section: Synthetic fixture\n' + body(lines - 1)
+                    with make_repo({name: text}) as tmp:
+                        result = code_layout.scan(Path(tmp))
+                    findings = [{'path': name, 'rule': 'file_too_long', 'lines': lines}] if extra else []
+                    self.assertEqual(result['status'], 'findings' if extra else 'pass')
+                    self.assertEqual(result['findings'], findings)
+                    self.assertEqual(result['counts'], {
+                        'file_too_long': extra, 'missing_section_headers': 0,
+                    })
+
+    def test_section_header_required_only_above_default_threshold(self):
+        for lines in (250, 251):
+            with self.subTest(lines=lines):
+                with make_repo({'src/example.py': body(lines)}) as tmp:
+                    result = code_layout.scan(Path(tmp))
+                over = lines == 251
+                self.assertEqual(result['status'], 'findings' if over else 'pass')
+                self.assertEqual(result['findings'], [
+                    {'path': 'src/example.py', 'rule': 'missing_section_headers', 'lines': 251},
+                ] if over else [])
+                self.assertEqual(result['counts'], {
+                    'file_too_long': 0, 'missing_section_headers': int(over),
+                })
+
+    def test_findings_follow_path_then_rule_order_and_stop_at_fixed_cap(self):
+        files = {f'item-{n:03}.py': body(401) for n in range(103, 0, -1)}
+        # One initial finding makes the 200-item limit cut between two rules
+        # for the same file rather than at a file boundary.
+        files['first.py'] = body(251)
+        expected = [{'path': 'first.py', 'rule': 'missing_section_headers', 'lines': 251}]
+        for n in range(1, 100):
+            for rule in ('file_too_long', 'missing_section_headers'):
+                expected.append({'path': f'item-{n:03}.py', 'rule': rule, 'lines': 401})
+        expected.append({'path': 'item-100.py', 'rule': 'file_too_long', 'lines': 401})
+
+        class ReverseInventory(code_layout.Inputs):
+            def __enter__(self):
+                super().__enter__()
+                self.paths = tuple(sorted(self.paths, reverse=True))
+                return self
+
+        with make_repo(files) as tmp:
+            regular = code_layout.scan(Path(tmp))
+            # Change inventory order, not file content or the real tracked reader.
+            with patch.object(code_layout, 'Inputs', ReverseInventory):
+                reversed_inventory = code_layout.scan(Path(tmp))
+        self.assertEqual(regular, reversed_inventory)
+        self.assertEqual(regular['status'], 'findings')
+        self.assertEqual(regular['files_scanned'], 104)
+        self.assertEqual(len(regular['findings']), 200)
+        self.assertEqual(regular['findings'], expected)
+        self.assertEqual(regular['counts'], {'file_too_long': 100, 'missing_section_headers': 100})
 
 
 if __name__ == '__main__':
