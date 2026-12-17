@@ -26,3 +26,9 @@ current Ubuntu 24.04 runner's system `python3`. The preflight logs the selected
 interpreter version so the runner leg can be audited as its image changes. The
 version test covers acceptance at 3.11 and the current runner version, and
 rejection below 3.11.
+
+The workflow's own Scorecard check still runs if an earlier gate fails after a
+successful preflight, so that failure does not hide Scorecard diagnostics. If
+preflight does not succeed, the workflow skips Scorecard rather than trying to
+run Python. A successful Scorecard result does not clear an earlier failure:
+the separate `engine` check still requires both Python matrix legs to pass.
