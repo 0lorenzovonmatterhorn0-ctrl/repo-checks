@@ -59,6 +59,20 @@ class ScanTests(unittest.TestCase):
                 result = code_layout.scan(Path(tmp), max_lines=400, header_threshold=250)
             self.assertEqual(result['status'], 'pass', header)
 
+    def test_section_header_name_must_be_on_the_same_line(self):
+        for header, missing in (('# Section:', 1), ('# Section: \t', 1),
+                                ('# Section: Example', 0)):
+            with self.subTest(header=header):
+                with make_repo({'src/example.py': header + '\n' + body(250)}) as tmp:
+                    result = code_layout.scan(Path(tmp))
+                self.assertEqual(result['status'], 'findings' if missing else 'pass')
+                self.assertEqual(result['findings'], [
+                    {'path': 'src/example.py', 'rule': 'missing_section_headers', 'lines': 251},
+                ] if missing else [])
+                self.assertEqual(result['counts'], {
+                    'file_too_long': 0, 'missing_section_headers': missing,
+                })
+
     def test_non_source_and_excluded_ignored(self):
         files = {'README.md': body(900), 'data.json': body(900),
                  'vendor/lib.py': body(900), 'gen.min.js': body(900)}

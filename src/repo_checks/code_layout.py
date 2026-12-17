@@ -23,7 +23,7 @@ SOURCE_EXTENSIONS = (".py", ".js", ".jsx", ".ts", ".tsx", ".kt", ".kts",
 DEFAULT_EXCLUDES = ("vendor/*", "third_party/*", "node_modules/*",
                     "generated/*", "*.min.js", "package-lock.json",
                     "Podfile.lock", "Pods/*")
-HEADER = re.compile(r"^\s*(?:#|//)\s*Section:\s*\S", re.IGNORECASE | re.MULTILINE)
+HEADER = re.compile(r"^\s*(?:#|//)\s*Section:[^\S\r\n]*\S", re.IGNORECASE | re.MULTILINE)
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)(test_|spec_)|(_test|_spec|\.test|\.spec)\.\w+\Z", re.IGNORECASE)
 RULES = ("file_too_long", "missing_section_headers")
 MAX_FINDINGS = 200
