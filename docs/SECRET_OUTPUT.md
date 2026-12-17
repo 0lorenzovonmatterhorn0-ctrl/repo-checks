@@ -95,6 +95,27 @@ Run `python3 -m unittest discover -s tests/security -v`. No token is sent to a
 provider to validate a test. Outputs and artifacts must never contain fixture
 values except deliberately assembled synthetic source.
 
+### Hosted composite smoke
+
+The [synthetic workflow](../.github/workflows/secrets-action-smoke.yml) calls
+`actions/secrets` at one immutable reviewed SHA. It creates three separate fake
+Git trees without a checkout action, token input, or job permissions. A runner-
+owned recorder delegates to the real Python interpreter without changing argv
+or status. The final step requires the raw outcomes and codes to agree (clean 0,
+finding 1, input error 2), stdout to match each fixed record byte for byte,
+stderr to be empty, and the candidate import marker to be absent. It fails on
+missing observations and does not print or upload captured output. Expected
+failures are tolerated only in the synthetic harness, never in consumers.
+
+```mermaid
+flowchart LR
+    F[Three fake Git trees] --> A[Pinned secrets composite]
+    A --> R[Runner-owned Python recorder]
+    A --> O[Raw step outcomes]
+    R --> V[Blocking verification: codes, output and isolation]
+    O --> V
+```
+
 ## Call-site inventory and no-bypass evidence
 
 Inventory scope: this repository's tracked `src/`, `tools/`, `actions/` and
@@ -106,7 +127,7 @@ secret CLI invocations. No consumer-repository output integration is included.
 | `tools/secret_output.py` | Isolated bootstrap calls `secret_output.main`; the full stdin buffer passes `protect_text` before any stdout bytes | CLI tests assert empty stdout on rejection, fixed stderr, explicit redaction, literal 2 MiB + 1 refusal, bounded read and broken pipe; upstream stderr/logging is outside this boundary |
 | `protect_json` API | Total serialized size is checked before copying; every string key/value passes `protect_text` | Tests reject many small strings exceeding total 2 MiB before the first copied string, nesting/type errors and collisions; no production caller exists here |
 | `tools/secret_scan.py` and CI `engine` | Isolated bootstrap calls `secret_scan.main`; fixed JSON result only | Tests pin the non-advisory `if: always()` CI invocation, reject candidate imports and inventory mutation, assert alarm(30) and alarm(0) on pass/error/timeout |
-| `actions/secrets/bootstrap.py` | Isolated trusted bootstrap calls the same scanner | Functional synthetic bootstrap tests run, but no workflow executes the composite `action.yml` itself yet |
+| `actions/secrets/bootstrap.py` | Isolated trusted bootstrap calls the same scanner | Synthetic bootstrap tests and a hosted smoke through the pinned composite; no real consumer checkout |
 | `src/repo_checks/privacy.py` | Shared `SECRET` regex is used for classification, not output sanitization | Pattern-identity tests prevent regex drift; this is not an output call-site migration |
 
 There are zero migrated application log, transcript, file-save or mail-send
