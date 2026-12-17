@@ -161,8 +161,8 @@ class ScanTests(unittest.TestCase):
         (self.root / name).write_bytes(data)
         subprocess.run(['git', '-C', str(self.root), 'add', '--', name], check=True)
 
-    def cli(self, action=False):
-        env = dict(os.environ, GITHUB_WORKSPACE=self.temp.name, CHECK_ROOT=str(self.root))
+    def cli(self, action=False, **overrides):
+        env = dict(os.environ, GITHUB_WORKSPACE=self.temp.name, CHECK_ROOT=str(self.root), **overrides)
         args = [sys.executable, '-I', str(ROOT / ('actions/secrets/bootstrap.py' if action else 'tools/secret_scan.py'))]
         if not action:
             args += ['--root', str(self.root)]
@@ -203,6 +203,28 @@ class ScanTests(unittest.TestCase):
         self.track('repo_checks.py', poison)
         self.assertEqual(0, self.cli(True).returncode)
         self.assertFalse(marker.exists())
+
+    def test_action_codes_and_diagnostics_with_candidate_pythonpath(self):
+        marker = self.root / 'EXECUTED'
+        probe = f'from pathlib import Path\nPath({str(marker)!r}).touch()\n'.encode()
+        self.track('sitecustomize.py', probe)
+        self.track('repo_checks.py', probe)
+        self.track('tracked-fixture.txt', b'synthetic text\n')
+        cases = (
+            (0, '{"schema_version": 1, "status": "pass"}\n'),
+            (1, '{"schema_version": 1, "status": "findings"}\n'),
+            (2, '{"schema_version":1,"status":"error"}\n'),
+        )
+        for expected_code, expected_output in cases:
+            with self.subTest(code=expected_code):
+                if expected_code == 1:
+                    self.track('tracked-fixture.txt', key_block().encode())
+                elif expected_code == 2:
+                    (self.root / 'tracked-fixture.txt').unlink()
+                result = self.cli(action=True, PYTHONPATH=str(self.root))
+                self.assertEqual((expected_code, expected_output, ''),
+                                 (result.returncode, result.stdout, result.stderr))
+                self.assertFalse(marker.exists())
 
     def test_action_has_no_advisory_or_candidate_code(self):
         text = (ROOT / 'actions/secrets/action.yml').read_text()
