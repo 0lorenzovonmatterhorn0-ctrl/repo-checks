@@ -1,0 +1,95 @@
+name: Review findings action smoke (#66)
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+permissions: {}
+concurrency:
+  group: review-findings-action-smoke-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    # This bounded, issue-specific proof runs only on its dedicated PR branch.
+    if: github.event.pull_request.head.ref == 'issue-66-review-findings-smoke'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Create inert synthetic consumer fixture
+        env:
+          FIXTURE_ROOT: ${{ runner.temp }}/review-findings-smoke
+          REPOSITORY: ${{ github.repository }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ['FIXTURE_ROOT'])
+          (root / 'tests').mkdir(parents=True)
+          (root / '.github/workflows').mkdir(parents=True)
+          (root / 'tests/test_synthetic_consumer.py').write_text('# inert fixture; never imported or executed\n')
+          (root / '.github/workflows/ci.yml').write_text('# inert fixture; never loaded or executed\n')
+          manifest = {
+              'version': 1,
+              'repository': os.environ['REPOSITORY'],
+              'pull_request': int(os.environ['PULL_REQUEST']),
+              'findings': [{
+                  'issue': 66,
+                  'mode': 'automated',
+                  'review_url': 'https://github.com/reihlinstinct/repo-checks/issues/66',
+                  'affected_head': os.environ['HEAD_SHA'],
+                  'summary': 'Synthetic declaration accepted through the pinned wrapper.',
+                  'regression_paths': ['tests/test_synthetic_consumer.py'],
+                  'workflow': '.github/workflows/ci.yml',
+                  'command': 'Synthetic fixture declaration only; do not execute.',
+                  'negative_control': 'A mismatched synthetic identity is rejected by validation.',
+                  'pass_evidence': 'The pinned composite action accepts the declaration with read-only metadata.'
+              }]
+          }
+          manifest_path = root / 'docs/review-findings' / f"pr-{os.environ['PULL_REQUEST']}.json"
+          manifest_path.parent.mkdir(parents=True)
+          manifest_path.write_text(json.dumps(manifest))
+          PY
+      - name: Accept synthetic declaration through reviewed composite wrapper
+        uses: reihlinstinct/repo-checks/actions/review-findings@89718b34dbdb1b951833024338f5b2a3be29c52b
+        with:
+          root: ${{ runner.temp }}/review-findings-smoke
+          repository: ${{ github.repository }}
+          pull-request: ${{ github.event.pull_request.number }}
+          head: ${{ github.event.pull_request.head.sha }}
+          token: ${{ github.token }}
+      - name: Make synthetic declaration invalid
+        env:
+          FIXTURE_ROOT: ${{ runner.temp }}/review-findings-smoke
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ['FIXTURE_ROOT'])
+          manifest_path = root / 'docs/review-findings' / f"pr-{os.environ['PULL_REQUEST']}.json"
+          manifest = json.loads(manifest_path.read_text())
+          manifest['repository'] = 'synthetic/wrong-repository'
+          manifest_path.write_text(json.dumps(manifest))
+          PY
+      - name: Reject invalid synthetic declaration through reviewed composite wrapper
+        id: negative
+        continue-on-error: true
+        uses: reihlinstinct/repo-checks/actions/review-findings@89718b34dbdb1b951833024338f5b2a3be29c52b
+        with:
+          root: ${{ runner.temp }}/review-findings-smoke
+          repository: ${{ github.repository }}
+          pull-request: ${{ github.event.pull_request.number }}
+          head: ${{ github.event.pull_request.head.sha }}
+          token: ${{ github.token }}
+      - name: Require the invalid declaration to fail
+        if: always()
+        env:
+          NEGATIVE_OUTCOME: ${{ steps.negative.outcome }}
+        run: test "$NEGATIVE_OUTCOME" = failure
