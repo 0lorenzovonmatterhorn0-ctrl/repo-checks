@@ -82,6 +82,15 @@ class OutputTests(unittest.TestCase):
         with self.assertRaises(guard.SecretOutputError):
             guard.protect_text('a' * (limit + 1))
 
+    def test_cli_accepts_exact_limit_clean_text_in_block_and_redact_modes(self):
+        limit = 2 * 1024 * 1024  # Deliberately independent of the implementation.
+        data = b'a' * limit
+        for args in ((), ('--redact',)):
+            with self.subTest(args=args):
+                result = self.cli(data, args)
+                self.assertEqual((0, data, b''),
+                                 (result.returncode, result.stdout, result.stderr))
+
     def test_json_many_small_values_exceed_total_bound_before_copy(self):
         value = ['a' * 1024 for _ in range(2048)]
         self.assertGreater(len(json.dumps(value).encode()), 2 * 1024 * 1024)
