@@ -35,7 +35,7 @@ def install(root, base):
     try:
         (snapshot / 'src/repo_checks').mkdir(parents=True)
         (snapshot / 'tools').mkdir()
-        for name in ('__init__.py', 'sensitive.py', 'inputs.py', 'privacy.py', 'secret_output.py', 'name_hmac_policy.py', 'pseudonymize.py'):
+        for name in ('__init__.py', 'runtime.py', 'sensitive.py', 'inputs.py', 'privacy.py', 'secret_output.py', 'name_hmac_policy.py', 'pseudonymize.py'):
             shutil.copyfile(source / 'src/repo_checks' / name, snapshot / 'src/repo_checks' / name)
         shutil.copyfile(source / 'tools/repo_checks.py', snapshot / 'tools/repo_checks.py')
         # The hook executes a local snapshot, not checked-out candidate code.
