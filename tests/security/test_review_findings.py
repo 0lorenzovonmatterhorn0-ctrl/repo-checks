@@ -1,9 +1,14 @@
 import copy
 import importlib.util
+import io
+import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack, contextmanager, redirect_stdout
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -109,10 +114,101 @@ class EvidenceTest(unittest.TestCase):
         with patch.dict('os.environ', {}, clear=True), patch.object(adapter.Github, 'get', side_effect=AssertionError('network forbidden')):
             self.assertEqual(1, adapter.main(['--root', str(self.root), '--repository', 'example/project', '--pr', '9', '--head', 'a' * 40]))
 
+    @contextmanager
+    def forbid_process_launches(self):
+        calls = []
+
+        def tripwire(api):
+            def forbidden(*args, **kwargs):
+                calls.append(api)
+                raise AssertionError(f'unexpected process launch via {api}')
+            return forbidden
+
+        apis = {
+            subprocess: ('Popen', 'run', 'call', 'check_call', 'check_output'),
+            os: ('system', 'popen', 'execv', 'execve', 'execvp', 'execvpe', 'execl', 'execle',
+                 'execlp', 'execlpe', 'spawnl', 'spawnle', 'spawnlp', 'spawnlpe', 'spawnv',
+                 'spawnve', 'spawnvp', 'spawnvpe', 'posix_spawn', 'posix_spawnp', 'fork', 'forkpty'),
+        }
+        with ExitStack() as stack:
+            for module, names in apis.items():
+                for name in names:
+                    if hasattr(module, name):
+                        stack.enter_context(patch.object(module, name,
+                                                        side_effect=tripwire(f'{module.__name__}.{name}')))
+            yield
+        # A launch attempt is still a failure if the code under test catches the exception.
+        self.assertEqual([], calls)
+
     def test_no_consumer_command_execution(self):
-        self.entry['command'] = 'never execute this consumer-controlled command'
-        with patch('subprocess.run', side_effect=AssertionError('execution forbidden')):
-            self.check()
+        self.entry['command'] = 'SYNTHETIC_CONSUMER_COMMAND_MUST_REMAIN_INERT'
+        with self.forbid_process_launches():
+            self.assertEqual({'findings': 1, 'manual_limits': 0}, self.check())
+
+    def test_successful_adapter_does_not_launch_processes(self):
+        self.entry['command'] = 'SYNTHETIC_CONSUMER_COMMAND_MUST_REMAIN_INERT'
+        manifest = self.root / 'docs/review-findings/pr-9.json'
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps(self.doc), encoding='utf-8')
+        head = 'a' * 40
+        metadata = {
+            '/pulls/9': {'body': 'Synthetic finding #7', 'head': {'sha': head}},
+            '/issues/9/comments?per_page=100': [],
+            '/pulls/9/reviews?per_page=100': [],
+            '/issues/7': {'labels': [{'name': 'review-finding'}]},
+        }
+        output = io.StringIO()
+        with (
+            patch.dict(os.environ, {'GITHUB_TOKEN': 'synthetic-read-only-token'}, clear=True),
+            patch.object(adapter.Github, 'get', side_effect=metadata.__getitem__) as get,
+            redirect_stdout(output),
+            self.forbid_process_launches(),
+        ):
+            result = adapter.main(['--root', str(self.root), '--repository', 'example/project',
+                                   '--pr', '9', '--head', head])
+        self.assertEqual(0, result)
+        self.assertEqual('review-findings: pass; mapped=1; manual=0\n', output.getvalue())
+        self.assertEqual(list(metadata), [call.args[0] for call in get.call_args_list])
+
+    def test_failure_diagnostic_masks_consumer_values(self):
+        sentinel = 'SYNTHETIC_SECRET_SENTINEL'
+        bad = copy.deepcopy(self.doc)
+        bad['repository'] = sentinel
+        manifest = self.root / 'docs/review-findings/pr-9.json'
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps(bad))
+
+        class FakeGithub:
+            def __init__(self, repository, token):
+                self.repository = repository
+            def get(self, path):
+                if path == '/pulls/9': return {'body': '#7', 'head': {'sha': 'a' * 40}}
+                if path == '/issues/9/comments?per_page=100': return []
+                if path == '/pulls/9/reviews?per_page=100': return []
+                if path == '/issues/7': return {'labels': [{'name': 'review-finding'}]}
+                raise AssertionError('unexpected metadata request')
+
+        output = io.StringIO()
+        with patch.dict(os.environ, {'GITHUB_TOKEN': 'synthetic-read-only-token'}), \
+             patch.object(adapter, 'Github', FakeGithub), redirect_stdout(output):
+            result = adapter.main(['--root', str(self.root), '--repository', 'example/project', '--pr', '9', '--head', 'a' * 40])
+        self.assertEqual(1, result)
+        self.assertEqual('review-findings: fail; check manifest, links, labels, identity and metadata bounds\n', output.getvalue())
+        self.assertNotIn(sentinel, output.getvalue())
+
+    def test_live_wrapper_smoke_is_pinned_read_only_and_fixture_only(self):
+        workflow = (ROOT / '.github/workflows/review-findings-smoke.yml').read_text()
+        self.assertIn("if: github.event.pull_request.head.ref == 'issue-66-review-findings-smoke'", workflow)
+        self.assertIn('timeout-minutes: 3', workflow)
+        self.assertIn('reihlinstinct/repo-checks/actions/review-findings@89718b34dbdb1b951833024338f5b2a3be29c52b', workflow)
+        self.assertIn('permissions: {}', workflow)
+        self.assertIn('issues: read', workflow)
+        self.assertIn('pull-requests: read', workflow)
+        self.assertIn('continue-on-error: true', workflow)
+        self.assertNotIn('pull_request_target', workflow)
+        self.assertNotIn('actions/checkout', workflow)
+        self.assertNotIn('secrets.', workflow)
+        self.assertNotIn(': write', workflow)
 
     def test_action_wrapper_path_resolves_to_real_adapter(self):
         action = ROOT / 'actions/review-findings/action.yml'
