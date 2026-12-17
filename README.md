@@ -7,6 +7,14 @@ OpenSSF Scorecard, SAST, privacy review or language-specific tests.
 Status: implementation pilot, not deployed to consumers. Engine configuration and
 baselines remain local to each consumer. No credentials or network needed.
 
+## Python runtime
+
+The engine and every Python composite action require Python 3.11 or newer. The
+engine rejects an older interpreter before scanning; actions also stop with a
+clear message if `python3` is missing. CI runs the full synthetic checks on
+Python 3.11 and the Ubuntu 24.04 runner's system `python3`, and prints the
+selected interpreter version. See [runtime requirements and failure behavior](docs/PYTHON_RUNTIME.md).
+
 ```sh
 python3 -m unittest discover -s tests/security -v
 python3 src/repo_checks/scorecard.py --root /path/to/consumer
