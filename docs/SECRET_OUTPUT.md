@@ -150,7 +150,7 @@ trust assumption is that the producer uses the checked result on every path,
 including retries and error handling, and that no earlier sink saw the original.
 The guard cannot enforce those assumptions for a caller.
 
-- **One message, one decision.** The text CLI can accept clean input, block a
+- **One message, one decision.** The text CLI can accept input with no recognized match, block a
   recognized match, or return checked replacements when redaction was selected.
   Rejected input causes no stdout write. If the sink fails after a successful
   partial write, a prefix of the already checked result can have reached it; the
