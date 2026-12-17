@@ -1,5 +1,5 @@
 name: Review findings evidence
-description: Bounded read-only declarations and path validation; never executes consumer code.
+description: Requires Python 3.11 or newer. Bounded read-only declarations and path validation; never executes consumer code.
 inputs:
   root:
     description: Consumer checkout directory
@@ -19,6 +19,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Python runtime preflight
+      shell: bash
+      env:
+        CHECK_ACTION_ROOT: ${{ github.action_path }}
+      run: bash "$CHECK_ACTION_ROOT/../../tools/require_python.sh"
     - name: Validate review findings declarations
       shell: bash
       env:
