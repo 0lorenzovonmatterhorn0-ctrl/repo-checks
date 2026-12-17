@@ -177,6 +177,57 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(2, run.wait())
         self.assertEqual(b'Secret output refused or unavailable\n', diagnostic)
 
+    def test_cli_real_refusal_does_not_open_the_output_path(self):
+        cases = (
+            ('recognized fixture', ('synthetic prefix ' + tokens()[0]).encode(), []),
+            ('invalid UTF-8', b'synthetic prefix\xff', ['--redact']),
+        )
+        for name, data, args in cases:
+            with self.subTest(case=name):
+                with (
+                    patch('sys.stdin') as stdin,
+                    patch('sys.stdout', new_callable=io.StringIO) as out,
+                    patch('sys.stderr', new_callable=io.StringIO) as err,
+                    patch.object(out, 'fileno') as fileno,
+                    patch('os.write') as write,
+                ):
+                    stdin.buffer = io.BytesIO(data)
+                    self.assertEqual(2, guard.main(args))
+                fileno.assert_not_called()
+                write.assert_not_called()
+                self.assertTrue(not out.getvalue(), 'refusal wrote to stdout')
+                self.assertEqual('Secret output refused or unavailable\n', err.getvalue())
+
+    def test_cli_partial_write_retries_only_checked_bytes(self):
+        data = ('note: ' + key_block() + ' done').encode()
+        checked = b'note: [REDACTED_SECRET] done'
+        cut = len(b'note: ')
+        for broken in (False, True):
+            with self.subTest(sink_fails=broken):
+                attempts = []
+
+                def sink(fd, remaining):
+                    self.assertEqual(1, fd)
+                    attempts.append(bytes(remaining))
+                    if len(attempts) == 1:
+                        return cut
+                    if broken:
+                        raise BrokenPipeError()
+                    return len(remaining)
+
+                with (
+                    patch('sys.stdin') as stdin,
+                    patch('sys.stdout', new_callable=io.StringIO) as out,
+                    patch('sys.stderr', new_callable=io.StringIO) as err,
+                    patch.object(out, 'fileno', return_value=1),
+                    patch('os.write', side_effect=sink),
+                ):
+                    stdin.buffer = io.BytesIO(data)
+                    self.assertEqual(2 if broken else 0, guard.main(['--redact']))
+                self.assertTrue(attempts == [checked, checked[cut:]], 'unexpected write or retry')
+                self.assertTrue(not out.getvalue(), 'unexpected fallback write')
+                self.assertEqual('Secret output refused or unavailable\n' if broken else '', err.getvalue())
+
     def test_cli_invalid_oversize_args_and_clean(self):
         for data, args in [(b'\xff', ()), (b'a' * (guard.MAX_BYTES + 1), ('--redact',)), (b'safe', ('--unknown',))]:
             result = self.cli(data, args)
