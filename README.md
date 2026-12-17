@@ -17,8 +17,19 @@ selected interpreter version. See [runtime requirements and failure behavior](do
 
 ```sh
 python3 -m unittest discover -s tests/security -v
-python3 src/repo_checks/scorecard.py --root /path/to/consumer
 ```
+
+From this repository's root, run Scorecard with the same baseline as CI:
+
+```sh
+python3 src/repo_checks/scorecard.py --baseline docs/scorecard-baseline.json
+```
+
+To check another checkout, pass `--root /path/to/consumer`. Scorecard defaults to
+`.github/scorecard-baseline.json` under that root. If the checkout's existing
+baseline is elsewhere, pass it with `--baseline`; relative baseline paths are
+resolved under `--root`. If the selected file is absent, Scorecard uses an
+empty baseline.
 
 The initial engine preserves the source behavior for shadow comparison. Its
 legacy CLI prints finding evidence, so the future consumer action must call a
