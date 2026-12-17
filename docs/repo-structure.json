@@ -28,7 +28,8 @@
       ".json"
     ],
     "tools": [
-      ".py"
+      ".py",
+      ".sh"
     ],
     "docs": [
       ".md",
