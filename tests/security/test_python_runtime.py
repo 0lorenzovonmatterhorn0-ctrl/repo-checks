@@ -115,6 +115,11 @@ class PythonRuntimeTests(unittest.TestCase):
         self.assertIn("python3 -I -c", (ROOT / "tools/require_python.sh").read_text())
         self.assertIn("actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0", workflow)
         self.assertIn("bash tools/require_python.sh", workflow)
+        self.assertIn("id: python_runtime_preflight", workflow)
+        self.assertIn("if: always() && steps.python_runtime_preflight.outcome == 'success'", workflow)
+        self.assertIn("  engine_matrix:", workflow)
+        self.assertIn("  engine:\n    name: engine\n    if: always()\n    needs: engine_matrix", workflow)
+        self.assertIn("needs.engine_matrix.result", workflow)
 
 
 if __name__ == "__main__":
