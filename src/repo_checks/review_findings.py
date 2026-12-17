@@ -1,5 +1,6 @@
 """Bounded declarative review evidence validation. Never executes consumer code."""
 import json
+import re
 from pathlib import Path, PurePosixPath
 
 MAX_BYTES = 262144
@@ -69,7 +70,6 @@ def validate(root, repository, pr_number, expected, document):
         mode = entry.get("mode")
         shared = {"issue", "mode", "review_url", "affected_head", "summary"}
         text(entry.get("summary"))
-        import re
         url = entry.get("review_url")
         if not isinstance(url, str) or not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:pull|issues)/[1-9][0-9]*(?:#[A-Za-z0-9_-]+)?", url):
             raise InvalidEvidence("invalid review reference")
